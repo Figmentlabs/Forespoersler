@@ -387,7 +387,7 @@ const OFFICE = ["Oslo","Bergen"];
 const PIPEDRIVE_DOMAIN = "sonat";
 const dealUrl = id => `https://${PIPEDRIVE_DOMAIN}.pipedrive.com/deal/${encodeURIComponent(id)}`;
 
-let REQUESTS = [], USERS = [], DOMAINS = [], CONSULTS = [], SKIPPED = [], pendingToast = null;
+let REQUESTS = [], USERS = [], DOMAINS = [], CONSULTS = [], pendingToast = null;
 let pendingCvPath = null;
 let view="requests", filter="ny", selCat="klar", selLoc=new Set(), selectedId=null, me=null, pendingReq=null;
 const CATLABEL = {klar:"Verifiserte forespørsler", mulig:"Mulige forespørsler"};
@@ -495,15 +495,14 @@ async function loadData(){
     + `attachments(filename,content_type,size_bytes,storage_path),`
     + `match_scores(score,reasoning,service_areas(key,name)),`
     + `consultant_matches(match_percent,reasoning,domain_level,domain_reasoning,consultants(id,name,title,company,location,years_experience,skills,keywords,certifications,summary,flowcase_user_id))`;
-  const [{data:reqs, error:e1}, {data:usrs}, {data:doms}, {data:cons}, {data:skip}] = await Promise.all([
+  const [{data:reqs, error:e1}, {data:usrs}, {data:doms}, {data:cons}] = await Promise.all([
     sb.from("requests").select(sel).order("total_score",{ascending:false, nullsFirst:false}),
     sb.from("app_users").select("*").order("last_seen",{ascending:false}),
     sb.from("sender_domains").select("*").order("domain"),
     sb.from("consultants").select("id,name,title,location,years_experience,email,skills,keywords,certifications,summary,master_cv,available,flowcase_user_id").order("name"),
-    sb.from("skipped_senders").select("*").order("last_seen",{ascending:false}),
   ]);
   if(e1){ toast("Kunne ikke hente data: "+e1.message); }
-  REQUESTS = reqs||[]; USERS = usrs||[]; DOMAINS = doms||[]; CONSULTS = cons||[]; SKIPPED = skip||[];
+  REQUESTS = reqs||[]; USERS = usrs||[]; DOMAINS = doms||[]; CONSULTS = cons||[];
   if(!selectedId || !REQUESTS.some(r=>r.id===selectedId)) selectedId = visible()[0]?.id || null;
   render();
 }
@@ -669,10 +668,6 @@ function renderSettings(){
       <div class="right"><span class="statusdot">${u.gmail_connected?"Gmail koblet":"Ingen Gmail"}</span></div></div>`).join("") || '<div class="row"><div class="s">Ingen registrerte brukere ennå.</div></div>';
   const domRows = DOMAINS.map(d=>`<div class="row"><div class="main"><div class="t">${esc(d.domain)}</div><div class="s">${esc(d.label||"—")}</div></div>
       <div class="right"><button class="x" data-act="rm-domain" data-id="${d.id}" aria-label="Fjern">×</button></div></div>`).join("") || '<div class="row"><div class="s">Ingen domener ennå.</div></div>';
-  const monDoms = DOMAINS.map(d=>(d.domain||"").toLowerCase()).filter(Boolean);
-  const isMonitored = dm => { dm=(dm||"").toLowerCase(); return monDoms.some(m=>dm===m||dm.endsWith("."+m)); };
-  const skipRows = SKIPPED.filter(s=>!isMonitored(s.domain)).map(s=>`<div class="row"><div class="main"><div class="t">${esc(s.domain)}</div><div class="s">${esc(s.example_from||"")}${s.times_seen?` · sett ${s.times_seen}×`:""}${s.example_subject?` · «${esc((s.example_subject||"").slice(0,44))}»`:""}</div></div>
-      <div class="right"><button class="btn btn-ghost btn-sm" data-act="add-skipped" data-domain="${esc(s.domain)}">Legg til</button><button class="x" data-act="dismiss-skipped" data-domain="${esc(s.domain)}" aria-label="Fjern">×</button></div></div>`).join("") || '<div class="row"><div class="s">Ingen filtrerte avsendere registrert ennå.</div></div>';
   $("settingsBody").innerHTML = `
     <div class="panel"><div class="panel-hd"><h3>Din Gmail-postkasse</h3><p>Koble din egen Gmail så forespørsler fra brokerne plukkes opp automatisk. Kun lesetilgang – vi sender eller sletter aldri e-post.</p></div>
       <div class="panel-bd">${gmailBox}</div></div>
@@ -687,8 +682,6 @@ function renderSettings(){
       </div></div>
     <div class="panel"><div class="panel-hd"><h3>Overvåkede avsenderdomener</h3><p>Bare e-post fra disse domenene plukkes opp.</p></div>
       <div class="panel-bd">${domRows}<div class="addform"><input id="dom-domain" type="text" placeholder="domene.no"><input id="dom-label" type="text" placeholder="Brokernavn (valgfritt)"><button class="btn btn-ghost btn-sm" data-act="add-domain">Legg til</button></div></div></div>
-    <div class="panel"><div class="panel-hd"><h3>Hoppet over avsendere</h3><p>Domener polleren nylig filtrerte bort. Hører et oppdrag hjemme her, legg domenet til med ett klikk.</p></div>
-      <div class="panel-bd">${skipRows}</div></div>
     <div class="panel dedup"><div class="panel-hd"><h3>Dublettkontroll</h3><p>Samme forespørsel registreres aldri to ganger.</p></div>
       <div class="panel-bd"><ul><li>Unik på <b>Message-ID</b>.</li><li>Unik på <b>innhold-hash</b> (avsender + emne + tekst), også på tvers av kontoer.</li></ul></div></div>`;
 }
@@ -1125,8 +1118,6 @@ $("viewSettings").addEventListener("click",async e=>{ const b=e.target.closest("
     if(b.dataset.act==="disconnect-gmail"){ if(window.confirm("Koble fra Gmail? Forespørsler fra din postkasse slutter å hentes.")) await disconnectGmail(); }
     if(b.dataset.act==="rm-domain"){ await sb.from("sender_domains").delete().eq("id",b.dataset.id); await loadData(); }
     if(b.dataset.act==="add-domain"){ const dm=$("dom-domain").value.trim().toLowerCase(); if(dm){ await sb.from("sender_domains").insert({domain:dm, label:$("dom-label").value.trim()||null}); await loadData(); toast("Domene lagt til"); }}
-    if(b.dataset.act==="add-skipped"){ const dm=(b.dataset.domain||"").toLowerCase(); if(dm){ await sb.from("sender_domains").insert({domain:dm}); await sb.from("skipped_senders").delete().eq("domain",dm); await loadData(); toast("La til "+dm); }}
-    if(b.dataset.act==="dismiss-skipped"){ await sb.from("skipped_senders").delete().eq("domain",b.dataset.domain); await loadData(); }
     if(b.dataset.act==="add-con"){ consultantModal(null); }
     if(b.dataset.act==="edit-con"){ consultantModal(CONSULTS.find(c=>c.id===b.dataset.id)); }
     if(b.dataset.act==="del-con"){ const c=CONSULTS.find(x=>x.id===b.dataset.id); if(!window.confirm("Slette "+(c?c.name:"konsulent")+"?")) return; await sb.from("consultants").delete().eq("id",b.dataset.id); await loadData(); render(); toast("Konsulent slettet"); }
