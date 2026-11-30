@@ -207,7 +207,6 @@ def process_account(
 
         if cfg.filter_domains and domains and not domain_monitored(domain_of(mail.from_email), domains):
             log.info("[%s] hopper over ikke-overvåket avsender: %s", acc.email, mail.from_email)
-            store.record_skipped(domain_of(mail.from_email), mail.from_email, mail.subject)
             continue
 
         chash = content_hash(mail)
@@ -264,7 +263,6 @@ def process_gmail(
             continue
 
         if cfg.filter_domains and domains and not domain_monitored(domain_of(mail.from_email), domains):
-            store.record_skipped(domain_of(mail.from_email), mail.from_email, mail.subject)
             continue
 
         chash = content_hash(mail)
